@@ -137,7 +137,8 @@ parse_args() {
 	fi
 	# this ends up in root commands, so only allow real package names
 	[[ $GAME =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$ ]] || die "Not a package name: $GAME" "It should look like $GTAG"
-	MODLOADER="/sdcard/ModData/$GAME/Modloader"
+	DATA_DIR="/data/data/$GAME"
+	MODLOADER="$DATA_DIR/Modloader"
 }
 
 check_device() {
@@ -155,6 +156,7 @@ find_game() {
 	LIBMAIN="$APP_DIR/lib/arm64/libmain.so"
 	BACKUP="$BACKUPS/$GAME/$(basename "$APP_DIR")"	# changes on every game update
 	as_root "[ -f '$LIBMAIN' ]" || die "No unpacked libmain.so in this game" "It keeps its libraries inside the APK or isn't a Unity game, so this method can't mod it"
+	as_root "[ -d '$DATA_DIR' ]" || die "Can't see $DATA_DIR" "Start the game once, or set your root manager's mount namespace to global"
 	good "Found $GAME"
 	info "Version: $(as_root "dumpsys package $GAME" 2>/dev/null | sed -n 's/.*versionName=//p' | head -n 1)"
 }
@@ -231,7 +233,10 @@ install_files() {
 		change "cp '$so' '$MODLOADER/early_mods/'" || die "Could not install $(basename "$so")"
 		good "Installed $(basename "$so")"
 	done
-	# the loader reads /sdcard, which normal games are not allowed to do
+	# root made these files, so give them the game's owner and SELinux label or it can't read them
+	change "chown -R \"\$(stat -c %u:%g '$DATA_DIR')\" '$MODLOADER' && chcon -R \"\$(stat -c %C '$DATA_DIR')\" '$MODLOADER'" || die "Could not give the mods to the game"
+	good "Mods belong to the game now"
+	# mods may still keep configs on /sdcard, which normal games are not allowed to do
 	if change "appops set $GAME MANAGE_EXTERNAL_STORAGE allow"; then
 		good "Storage access allowed"
 	else
